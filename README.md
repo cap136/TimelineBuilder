@@ -29,11 +29,13 @@ Each lane's units are built from the standards' domains (for example Reading: Li
 
 ## Editing
 
-- **Drag** a unit to move it along the year or into another lane. **Drag its right edge** to make it longer or shorter.
+- **Drag** a unit to move it along the year or into another lane. It slots in where you drop it and the other units slide over to make room or fill the gap.
+- **Drag its left edge** to change its start date (the unit before it stretches or shrinks to meet it). **Drag its right edge** to change its end date (the unit after it starts right when this one ends). The edit box has the same Starts and Ends dates.
+- **Minutes per lesson** can be set for each unit in its edit box. Leave it blank to use the timeline's default.
 - **Tap its name** to rename it in place. **Tap the dots** for the edit box (drag it by its top bar, Shrink it, or close it). **Tap ×** to park it.
 - **Parked** tray: units you park, and units that did not fit in the year. Drag one back onto a lane.
 - **Double-tap** an empty spot in a lane to add a unit.
-- **Keep lanes packed**: when on, the units after a unit move along with it when it moves, grows, shrinks or is parked.
+- **Snap units together** (on by default): units in a lane stay end to end. Turn it off to place units freely with gaps or overlaps.
 - Lanes: tap a lane name to rename it, drag the dots to reorder, × to remove (its units go to Parked).
 - **Undo** (or Ctrl/Cmd+Z). Everything saves on its own.
 - Units are placed by school day, so adding a snow day or changing the dates slides everything to fit.

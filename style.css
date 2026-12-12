@@ -69,11 +69,12 @@ label{display:block;font-size:13px;font-weight:900;margin:10px 0 3px}
 .lane.over{background:#fff4c7}
 .daycol{position:absolute;top:0;bottom:0;border-left:1px solid #f0eaf6}
 .daycol.wkst{border-left:1px solid #d6cbe4}.daycol.brk{border-left:3px dashed var(--coral)}
-.blk{position:absolute;height:38px;border:2px solid var(--line);border-radius:9px;background:#fff;display:flex;align-items:center;gap:2px;padding:0 0 0 6px;box-shadow:2px 2px 0 var(--line);touch-action:none;user-select:none;cursor:grab;overflow:hidden}
+.blk{position:absolute;height:38px;border:2px solid var(--line);border-radius:9px;background:#fff;display:flex;align-items:center;gap:2px;padding:0;box-shadow:2px 2px 0 var(--line);touch-action:none;user-select:none;cursor:grab;overflow:hidden}
 .blk .ttl{flex:1;font-weight:900;font-size:13px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;outline:none;cursor:text;border-radius:4px;padding:1px 2px}
 .blk .ttl[contenteditable=true]{background:#fff;white-space:normal;cursor:text;user-select:text}
 .blk .len{font-size:11px;font-weight:800;color:#3a3046;opacity:.85;white-space:nowrap}
 .blk .more{border:0;background:rgba(255,255,255,.6);border-radius:6px;padding:0 6px;min-height:24px;font-weight:900;font-size:13px}
+.blk .rsl{margin-right:2px}
 .blk .rs{width:10px;align-self:stretch;cursor:ew-resize;background:repeating-linear-gradient(90deg,transparent 0 3px,rgba(0,0,0,.25) 3px 4px);flex:none}
 .blk.drag{opacity:.85;z-index:30;box-shadow:5px 5px 0 var(--line)}
 .blk.sel{outline:3px solid var(--coral);outline-offset:1px}

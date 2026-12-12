@@ -1,4 +1,4 @@
-/* Timeline Builder v1.1 (2026-12-12): fit-to-page print, Where to go from here, Lesson Planner link
+/* Timeline Builder v1.2 (2026-12-12): per-unit minutes, units snap together (move, start edge, end edge)
    A question-led year timeline for teachers. Ohio room types and age spans, Ohio / Extended / Early Learning / SEL standards.
    Timelines save in this browser, and to the Timeline sheet (connect/timeline-connect.gs) when config.js has an api link. */
 (function(){
@@ -263,16 +263,16 @@ function drawTimeline(){TL=getTl(VIEW.tl);if(!TL)return go('home');loadStd();
     '<div class="meta">'+esc(r.name+' · '+spanLabel(TL.span)+' · '+TL.sets.map(function(k){return SETS[k]}).join(', '))+'</div>'+
     '<div class="meta">'+esc(nice(TL.start)+' to '+nice(TL.end))+' · '+plural(DAYS.length,'school day')+' · '+fmtMin(TL.minutes)+' lessons'+(TL.shared?' · In shared room '+esc(TL.shared):'')+'</div></div>'+
     '<button data-go="home">All timelines</button></div>'+
-    '<div class="tools bar"><button id="tUndo">Undo</button><button id="tPush" class="'+(TL.push?'on':'')+'" title="When a unit moves, grows or is parked, the units after it in the lane move too">Keep lanes packed: '+(TL.push?'on':'off')+'</button>'+
+    '<div class="tools bar"><button id="tUndo">Undo</button><button id="tPush" class="'+(TL.push?'on':'')+'" title="On: units in a lane stay end to end. Move one and the others slide to make room or fill the gap; change a start or end date and the unit next to it adjusts.">Snap units together: '+(TL.push?'on':'off')+'</button>'+
     '<label class="meta" style="display:inline-flex;align-items:center;gap:6px;margin:0">Zoom <input type="range" id="tZoom" min="6" max="44" value="'+TL.dw+'" style="width:110px;min-height:0"></label>'+
     '<button id="tLane">Add lane</button><button id="tDates">Dates and days off</button><button id="tTpl">Save as template</button>'+(api()&&!TL.shared?'<button id="tShare">Share to a room</button>':'')+'<button id="tPrint">Print</button></div>'+
     '<div class="board" id="board"><div class="lanes" id="lanes"></div><div class="scroll" id="scroll"><div id="tlin" style="position:relative"></div></div></div>'+
-    '<div class="tray" id="tray"></div><p class="meta" style="margin-top:10px">Drag a unit to move it, or into another lane. Drag its right edge to make it longer or shorter. Tap its name to rename it, tap the dots for details, and tap × to park it. Double-tap an empty spot in a lane to add a unit. Changes save on their own.</p>'+nextSteps();
+    '<div class="tray" id="tray"></div><p class="meta" style="margin-top:10px">Drag a unit to move it, or into another lane: the others slide over to make room or fill the gap. Drag its left edge to change the start date or its right edge to change the end date, and the unit next to it adjusts to meet it. Tap its name to rename it, tap the dots for details, and tap × to park it. Double-tap an empty spot in a lane to add a unit. Changes save on their own.</p>'+nextSteps();
   m.innerHTML=h;wireGo(m);drawBoard();$('scroll').scrollLeft=wasScroll;
   if(!wasScroll){var ti=todayIdx();if(ti>3)$('scroll').scrollLeft=(ti-3)*TL.dw}
   var nm=$('tlName');inlineEdit(nm,function(v){if(v&&v!==TL.name){snap(TL);TL.name=v;touch(TL)}});
   $('tUndo').onclick=undo;
-  $('tPush').onclick=function(){TL.push=!TL.push;touch(TL);this.classList.toggle('on',TL.push);this.textContent='Keep lanes packed: '+(TL.push?'on':'off')};
+  $('tPush').onclick=function(){TL.push=!TL.push;touch(TL);this.classList.toggle('on',TL.push);this.textContent='Snap units together: '+(TL.push?'on':'off')};
   $('tZoom').oninput=function(){var sc=$('scroll'),mid=(sc.scrollLeft+sc.clientWidth/2)/TL.dw;TL.dw=+this.value;drawBoard();sc.scrollLeft=mid*TL.dw-sc.clientWidth/2};
   $('tZoom').onchange=function(){touch(TL)};
   $('tLane').onclick=function(){snap(TL);var l={id:uid('l'),name:'New lane',subject:'',color:COLORS[TL.lanes.length%COLORS.length]};TL.lanes.push(l);touch(TL);drawBoard();
@@ -295,7 +295,7 @@ function drawBoard(){var dw=TL.dw,W2=Math.max(DAYS.length,1)*dw,lanesEl=$('lanes
     body+='<div class="lane" data-lane="'+l.id+'" style="height:'+H+'px;width:'+W2+'px">'+cols;
     TL.blocks.filter(function(b){return b.lane===l.id}).forEach(function(b){var top=6+lr.pos[b.id]*44,c=b.color||l.color;
       body+='<div class="blk'+(EDIT===b.id?' sel':'')+'" data-b="'+b.id+'" style="left:'+(b.start*dw+1)+'px;width:'+Math.max(dw*b.len-3,26)+'px;top:'+top+'px;background:'+esc(c)+'" title="'+esc(b.title+' · '+nice(DAYS[b.start])+' · '+plural(b.len,'day'))+'">'+
-        '<span class="ttl">'+esc(b.title)+'</span>'+(dw*b.len>150?'<span class="len">'+plural(b.len,'day')+'</span>':'')+
+        '<span class="rs rsl" aria-hidden="true"></span><span class="ttl">'+esc(b.title)+'</span>'+(dw*b.len>150?'<span class="len">'+plural(b.len,'day')+(b.minutes&&b.minutes!==TL.minutes?' · '+fmtMin(b.minutes):'')+'</span>':'')+
         (dw*b.len>60?'<button class="more" data-more="'+b.id+'" aria-label="Details">···</button><button class="x" data-park="'+b.id+'" aria-label="Park">×</button>':'')+'<span class="rs" aria-hidden="true"></span></div>'});
     body+='</div>'});
   var ti=todayIdx();if(ti>=0&&DAYS[ti]===iso(new Date()))body+='<div class="today" style="left:'+(ti*dw)+'px;top:46px"></div>';
@@ -318,6 +318,28 @@ function startInline(el,done){done=done||el._done;if(el.isContentEditable)return
 
 function packAfter(laneId,anchor){if(!TL.push)return;var bs=TL.blocks.filter(function(b){return b.lane===laneId&&b!==anchor&&b.start>=anchor.start}).sort(function(a,b){return a.start-b.start});
   var end=anchor.start+anchor.len;bs.forEach(function(b){if(b.start<end)b.start=end;end=Math.max(end,b.start+b.len)})}
+function laneList(laneId,except){return TL.blocks.filter(function(x){return x.lane===laneId&&x!==except}).sort(function(a,b){return a.start-b.start})}
+function lay(list,base){var N=DAYS.length,at=Math.max(0,base),over=false;list.forEach(function(x){x.start=at;at+=x.len;if(x.start+x.len>N){over=true;x.start=Math.max(0,N-x.len)}});return over}
+/* move a whole unit: it slots in where it is dropped and the lane snaps together around it */
+function moveTo(b,laneId,newStart){var oldLane=b.lane,oldStart=b.start,N=DAYS.length;newStart=Math.max(0,Math.min(newStart,Math.max(0,N-b.len)));
+  if(!TL.push){b.lane=laneId;b.start=newStart;return false}
+  var wasFirst=oldLane===laneId&&!laneList(laneId,b).some(function(x){return x.start<oldStart});
+  var others=laneList(laneId,b),idx=0;while(idx<others.length&&others[idx].start+others[idx].len/2<=newStart)idx++;
+  others.splice(idx,0,b);b.lane=laneId;
+  var base=idx===0?newStart:Math.min(others[0].start,wasFirst?oldStart:1e9);
+  var over=lay(others,base);
+  if(oldLane!==laneId){var o=laneList(oldLane);if(o.length)lay(o,Math.min(o[0].start,oldStart))}
+  return over}
+/* change only the start date: the unit before it stretches or shrinks to meet it */
+function setStart(b,newStart){var end=b.start+b.len,prev=laneList(b.lane,b).filter(function(x){return x.start<b.start}).pop();
+  newStart=Math.max(0,Math.min(newStart,end-1));
+  if(TL.push&&prev){newStart=Math.max(newStart,prev.start+1);prev.len=newStart-prev.start}
+  b.start=newStart;b.len=end-newStart}
+/* change only the end date: the unit after it starts right when this one ends */
+function setEnd(b,newEnd){var N=DAYS.length,next=laneList(b.lane,b).filter(function(x){return x.start>=b.start+b.len||x.start>b.start}).shift(),nextEnd=next?next.start+next.len:0;
+  newEnd=Math.max(b.start+1,Math.min(newEnd,N));b.len=newEnd-b.start;
+  if(!TL.push||!next)return;
+  if(newEnd<nextEnd){next.start=newEnd;next.len=nextEnd-newEnd}else packAfter(b.lane,b)}
 function closeGap(laneId,from,len){if(!TL.push)return;TL.blocks.forEach(function(b){if(b.lane===laneId&&b.start>=from)b.start=Math.max(0,b.start-len)})}
 function clampB(b){var N=DAYS.length;b.len=Math.max(1,Math.min(b.len,N||1));b.start=Math.max(0,Math.min(b.start,Math.max(0,N-b.len)))}
 function park(b){snap(TL);TL.blocks=TL.blocks.filter(function(x){return x!==b});TL.parked.push(b);closeGap(b.lane,b.start+b.len,b.len);if(EDIT===b.id)closeFloat();touch(TL);drawBoard();toast('Parked "'+b.title+'"',true)}
@@ -349,11 +371,12 @@ function addAt(laneId,clientX){var ln=document.querySelector('.lane[data-lane="'
 function autoScroll(x){var sc=$('scroll'),r=sc.getBoundingClientRect();if(x>r.right-40)sc.scrollLeft+=14;else if(x<r.left+40)sc.scrollLeft-=14}
 function blkDown(e,el){if(e.button>0)return;if(e.target.closest('.more,.x,[contenteditable=true]'))return;
   var b=blockById(el.dataset.b),rect=el.getBoundingClientRect();
-  DRAG={el:el,b:b,sx:e.clientX,sy:e.clientY,moved:false,resize:e.target.classList.contains('rs'),off:(e.clientX-rect.left)/TL.dw,onTtl:!!e.target.closest('.ttl'),startW:rect.width};
+  DRAG={el:el,b:b,sx:e.clientX,sy:e.clientY,moved:false,resize:e.target.classList.contains('rs'),left:e.target.classList.contains('rsl'),startL:el.offsetLeft,off:(e.clientX-rect.left)/TL.dw,onTtl:!!e.target.closest('.ttl'),startW:rect.width};
   e.preventDefault();window.addEventListener('pointermove',blkMove);window.addEventListener('pointerup',blkUp);window.addEventListener('pointercancel',blkUp)}
 function blkMove(e){var D=DRAG;if(!D)return;var dx=e.clientX-D.sx,dy=e.clientY-D.sy;
   if(!D.moved&&Math.abs(dx)+Math.abs(dy)<6)return;if(!D.moved){D.moved=true;D.el.classList.add('drag');D.el.style.pointerEvents='none'}
   autoScroll(e.clientX);
+  if(D.left){var w=Math.max(TL.dw-3,D.startW-dx);D.el.style.left=(D.startL+D.startW-w)+'px';D.el.style.width=w+'px';return}
   if(D.resize){D.el.style.width=Math.max(TL.dw-3,D.startW+dx)+'px';return}
   D.el.style.transform='translate('+dx+'px,'+dy+'px)';
   var over=document.elementFromPoint(e.clientX,e.clientY);hl(over&&(over.closest('.lane')||over.closest('#tray')))}
@@ -362,14 +385,13 @@ function blkUp(e){var D=DRAG;DRAG=null;window.removeEventListener('pointermove',
   var b=D.b;
   if(!D.moved){if(D.onTtl){var t=D.el.querySelector('.ttl');startInline(t,function(v){snap(TL);b.title=v;touch(TL);drawBoard();refreshFloat()})}else openFloat(b.id);return}
   D.el.style.pointerEvents='';
-  if(D.resize){snap(TL);var nl=Math.max(1,Math.round((D.startW+(e.clientX-D.sx))/TL.dw));var old=b.len;b.len=nl;clampB(b);
-    if(TL.push){if(nl>old)packAfter(b.lane,b);else closeGap(b.lane,b.start+old,old-b.len)}touch(TL);drawBoard();refreshFloat();toast(b.title+': '+plural(b.len,'day'),true);return}
+  if(D.left){snap(TL);setStart(b,b.start+Math.round((e.clientX-D.sx)/TL.dw));touch(TL);drawBoard();refreshFloat();toast(b.title+' now starts '+nice(DAYS[b.start]),true);return}
+  if(D.resize){snap(TL);setEnd(b,b.start+Math.max(1,Math.round((D.startW+(e.clientX-D.sx))/TL.dw)));touch(TL);drawBoard();refreshFloat();toast(b.title+' now ends '+nice(DAYS[b.start+b.len-1]),true);return}
   var over=document.elementFromPoint(e.clientX,e.clientY),tray=over&&over.closest('#tray'),ln=over&&over.closest('.lane');
   if(tray){park(b);return}
   if(!ln){drawBoard();return}
-  snap(TL);var oldLane=b.lane,oldStart=b.start;b.lane=ln.dataset.lane;b.start=dayAt(ln,e.clientX,D.off);clampB(b);
-  if(oldLane!==b.lane)closeGap(oldLane,oldStart+b.len,b.len);packAfter(b.lane,b);touch(TL);drawBoard();refreshFloat();
-  toast('Moved to '+nice(DAYS[b.start]),true)}
+  snap(TL);var over=moveTo(b,ln.dataset.lane,dayAt(ln,e.clientX,D.off));touch(TL);drawBoard();refreshFloat();
+  toast(over?'Moved. The lane now runs past the last day, so the last units overlap at the end.':'Moved to '+nice(DAYS[b.start]),true)}
 function pkDown(e,el){if(e.button>0)return;var b=TL.parked.filter(function(p){return p.id===el.dataset.pk})[0],sx=e.clientX,sy=e.clientY,g=null;e.preventDefault();
   function mv(ev){if(!g&&Math.abs(ev.clientX-sx)+Math.abs(ev.clientY-sy)<6)return;
     if(!g){g=document.createElement('div');g.className='ghost';g.textContent=b.title;g.style.background=el.style.background;document.body.appendChild(g)}
@@ -392,14 +414,16 @@ function refreshFloat(){if(EDIT)openFloat(EDIT,true)}
 function openFloat(id,keep){var b=blockById(id);if(!b)return closeFloat();var prevSmall=$('float')&&$('float').classList.contains('small');var f0=$('float');if(f0)f0.remove();EDIT=id;
   [].forEach.call(document.querySelectorAll('.blk'),function(x){x.classList.toggle('sel',x.dataset.b===id)});
   var l=laneOf(b),f=document.createElement('div');f.className='float'+(keep&&prevSmall?' small':'');f.id='float';
-  var total=b.len*TL.minutes;
+  var mins=b.minutes||TL.minutes,total=b.len*mins;
   f.innerHTML='<div class="fh"><b>'+esc(b.title)+'</b><button data-sm>'+(keep&&prevSmall?'Grow':'Shrink')+'</button><button data-cl aria-label="Close">×</button></div><div class="fb">'+
    '<label>Name</label><input id="fT" style="width:100%" value="'+esc(b.title)+'">'+
    '<div class="row2"><div><label>Lane</label><select id="fL">'+TL.lanes.map(function(x){return '<option value="'+x.id+'"'+(x.id===b.lane?' selected':'')+'>'+esc(x.name)+'</option>'}).join('')+'</select></div>'+
-   '<div><label>Starts</label><input type="date" id="fS" value="'+(DAYS[b.start]||'')+'" min="'+TL.start+'" max="'+TL.end+'"></div></div>'+
+   '<div><label>Minutes per lesson</label><input type="number" id="fMin" min="5" max="600" step="5" value="'+(b.minutes||'')+'" placeholder="'+TL.minutes+'" style="width:100%"></div></div>'+
+   '<div class="row2"><div><label>Starts</label><input type="date" id="fS" value="'+(DAYS[b.start]||'')+'" min="'+TL.start+'" max="'+TL.end+'"></div>'+
+   '<div><label>Ends</label><input type="date" id="fE" value="'+(DAYS[Math.min(DAYS.length-1,b.start+b.len-1)]||'')+'" min="'+TL.start+'" max="'+TL.end+'"></div></div>'+
    '<div class="row2"><div><label>School days</label><div class="bar" style="margin:0"><button id="fM">−</button><b id="fN">'+b.len+'</b><button id="fP">+</button></div></div>'+
-   '<div><label>Ends</label><div class="meta" style="padding-top:8px">'+esc(nice(DAYS[Math.min(DAYS.length-1,b.start+b.len-1)]))+'</div></div></div>'+
-   '<p class="meta" style="margin:6px 0 0">'+plural(b.len,'lesson')+' × '+fmtMin(TL.minutes)+' = <b>'+fmtMin(total)+'</b> of teaching time</p>'+
+   '<div><label>Time</label><div class="meta" style="padding-top:8px">'+esc(nice(DAYS[b.start])+' to '+nice(DAYS[Math.min(DAYS.length-1,b.start+b.len-1)]))+'</div></div></div>'+
+   '<p class="meta" style="margin:6px 0 0">'+plural(b.len,'lesson')+' × '+fmtMin(mins)+' = <b>'+fmtMin(total)+'</b> of teaching time'+(b.minutes?'':' (timeline default; type minutes above to change just this unit)')+'</p>'+
    '<label>Color</label><div class="sw">'+['',].concat(COLORS).map(function(c){return '<button data-c="'+c+'" class="'+((b.color||'')===c?'on':'')+'" style="background:'+(c||(l?l.color:'#fff'))+'" title="'+(c?'Color':'Lane color')+'" aria-label="'+(c?'Color '+c:'Lane color')+'">'+(c?'':'L')+'</button>'}).join('')+'</div>'+
    '<label>Standards <span class="meta">('+b.standards.length+')</span></label><div id="fStd">'+b.standards.map(function(k){var r=findStd(k);return '<span class="'+chipCls(k)+'" title="'+esc(r?(r[4]||r[2]+' grade '+r[3]):'')+'">'+esc(chipTxt(k))+'<button data-rm="'+esc(k)+'" aria-label="Remove '+esc(k)+'">×</button></span>'}).join('')+(b.standards.length?'':'<span class="meta">None yet</span>')+'</div>'+
    '<input id="fQ" style="width:100%;margin-top:6px" placeholder="Add a standard: type a code or topic (RL, 3.OA, Self-Awareness)"><div class="stdlist" id="fRes" hidden></div>'+
@@ -414,9 +438,12 @@ function openFloat(id,keep){var b=blockById(id);if(!b)return closeFloat();var pr
   f.querySelector('[data-cl]').onclick=closeFloat;
   var once=false;function pre(){if(!once){snap(TL);once=true}}
   $('fT').oninput=function(){pre();b.title=this.value||'Untitled';f.querySelector('.fh b').textContent=b.title;touch(TL);var t=document.querySelector('.blk[data-b="'+b.id+'"] .ttl');if(t)t.textContent=b.title};
-  $('fL').onchange=function(){snap(TL);var old=b.lane;b.lane=this.value;closeGap(old,b.start+b.len,b.len);packAfter(b.lane,b);touch(TL);drawBoard();openFloat(b.id,true)};
-  $('fS').onchange=function(){var v=this.value,i=DAYS.findIndex(function(d){return d>=v});if(i<0)i=DAYS.length-1;snap(TL);b.start=i;clampB(b);packAfter(b.lane,b);touch(TL);drawBoard();openFloat(b.id,true)};
-  function setLen(n){snap(TL);var old=b.len;b.len=Math.max(1,n);clampB(b);if(b.len>old)packAfter(b.lane,b);else closeGap(b.lane,b.start+old,old-b.len);touch(TL);drawBoard();openFloat(b.id,true)}
+  $('fL').onchange=function(){snap(TL);moveTo(b,this.value,b.start);touch(TL);drawBoard();openFloat(b.id,true)};
+  function dayIdx(v){var i=DAYS.findIndex(function(d){return d>=v});return i<0?DAYS.length-1:i}
+  $('fS').onchange=function(){if(!this.value)return;snap(TL);setStart(b,dayIdx(this.value));touch(TL);drawBoard();openFloat(b.id,true)};
+  $('fE').onchange=function(){if(!this.value)return;var v=this.value,i=-1;DAYS.forEach(function(d,j){if(d<=v)i=j});snap(TL);setEnd(b,Math.max(b.start,i)+1);touch(TL);drawBoard();openFloat(b.id,true)};
+  $('fMin').onchange=function(){snap(TL);var v=Math.round(+this.value);b.minutes=v>=5?Math.min(600,v):0;if(!b.minutes)delete b.minutes;touch(TL);drawBoard();openFloat(b.id,true)};
+  function setLen(n){snap(TL);setEnd(b,b.start+Math.max(1,n));touch(TL);drawBoard();openFloat(b.id,true)}
   $('fM').onclick=function(){setLen(b.len-1)};$('fP').onclick=function(){setLen(b.len+1)};
   [].forEach.call(f.querySelectorAll('[data-c]'),function(x){x.onclick=function(){snap(TL);b.color=x.dataset.c;touch(TL);drawBoard();openFloat(b.id,true)}});
   [].forEach.call(f.querySelectorAll('[data-rm]'),function(x){x.onclick=function(){snap(TL);b.standards=b.standards.filter(function(k){return k!==x.dataset.rm});touch(TL);openFloat(b.id,true)}});
@@ -471,7 +498,7 @@ function buildPrint(mode,list){var old=$('printArea');if(old)old.remove();if(!TL
   if(list){h+='<div class="pa-list"><h3>'+esc(TL.name)+': units</h3>';
     TL.lanes.forEach(function(l){var bs=TL.blocks.filter(function(b){return b.lane===l.id}).sort(function(a,b){return a.start-b.start});if(!bs.length)return;
       h+='<h4>'+esc(l.name)+'</h4><table><tr><th>Unit</th><th>Dates</th><th>Days</th><th>Standards</th></tr>'+bs.map(function(b){
-        return '<tr><td>'+esc(b.title)+(b.notes?'<div class="pa-note">'+esc(b.notes)+'</div>':'')+'</td><td>'+esc(nice(DAYS[b.start])+' to '+nice(DAYS[Math.min(N-1,b.start+b.len-1)]))+'</td><td>'+b.len+' ('+fmtMin(b.len*TL.minutes)+')</td><td>'+esc(b.standards.map(chipTxt).join(', '))+'</td></tr>'}).join('')+'</table>'});
+        return '<tr><td>'+esc(b.title)+(b.notes?'<div class="pa-note">'+esc(b.notes)+'</div>':'')+'</td><td>'+esc(nice(DAYS[b.start])+' to '+nice(DAYS[Math.min(N-1,b.start+b.len-1)]))+'</td><td>'+b.len+' ('+fmtMin(b.len*(b.minutes||TL.minutes))+')</td><td>'+esc(b.standards.map(chipTxt).join(', '))+'</td></tr>'}).join('')+'</table>'});
     h+='</div>'}
   var d=document.createElement('div');d.id='printArea';d.innerHTML=h;document.body.appendChild(d);
   d.classList.add('measure');var fit=d.querySelector('.pa-fit'),fh=fit.offsetHeight,hh=fh+d.querySelector('.pa-head').offsetHeight+(d.querySelector('.pa-park')||{offsetHeight:0}).offsetHeight;d.classList.remove('measure');
