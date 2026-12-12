@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline Builder</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect x=%228%22 y=%2222%22 width=%2250%22 height=%2218%22 rx=%226%22 fill=%22%23ffcf3f%22/><rect x=%2230%22 y=%2248%22 width=%2262%22 height=%2218%22 rx=%226%22 fill=%22%23ff6b4a%22/><rect x=%2214%22 y=%2274%22 width=%2240%22 height=%2218%22 rx=%226%22 fill=%22%235b3c88%22/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="7" width="22" height="7" rx="3" fill="#ffcf3f"/><rect x="12" y="17" width="25" height="7" rx="3" fill="#ff6b4a"/><rect x="6" y="27" width="16" height="7" rx="3" fill="#fff"/></svg>
+    <div><h1>Timeline <span>Builder</span></h1><p>Answer a few questions, get a year of lessons you can move around.</p></div>
+    <div class="right"><span id="saved"></span><button class="hbtn" id="setBtn" aria-label="Settings">Settings</button></div>
+  </div>
+  <nav id="nav">
+    <button data-v="home" class="on">My timelines</button>
+    <button data-v="new">New timeline</button>
+    <button data-v="rooms">Room types</button>
+    <button data-v="shared">Shared rooms</button>
+  </nav>
+</header>
+<main id="main"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
