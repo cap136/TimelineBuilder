@@ -1,4 +1,4 @@
-/* Timeline Builder v1.0 (2026-12-11)
+/* Timeline Builder v1.1 (2026-12-12): fit-to-page print, Where to go from here, Lesson Planner link
    A question-led year timeline for teachers. Ohio room types and age spans, Ohio / Extended / Early Learning / SEL standards.
    Timelines save in this browser, and to the Timeline sheet (connect/timeline-connect.gs) when config.js has an api link. */
 (function(){
@@ -267,7 +267,7 @@ function drawTimeline(){TL=getTl(VIEW.tl);if(!TL)return go('home');loadStd();
     '<label class="meta" style="display:inline-flex;align-items:center;gap:6px;margin:0">Zoom <input type="range" id="tZoom" min="6" max="44" value="'+TL.dw+'" style="width:110px;min-height:0"></label>'+
     '<button id="tLane">Add lane</button><button id="tDates">Dates and days off</button><button id="tTpl">Save as template</button>'+(api()&&!TL.shared?'<button id="tShare">Share to a room</button>':'')+'<button id="tPrint">Print</button></div>'+
     '<div class="board" id="board"><div class="lanes" id="lanes"></div><div class="scroll" id="scroll"><div id="tlin" style="position:relative"></div></div></div>'+
-    '<div class="tray" id="tray"></div><p class="meta" style="margin-top:10px">Drag a unit to move it, or into another lane. Drag its right edge to make it longer or shorter. Tap its name to rename it, tap the dots for details, and tap × to park it. Double-tap an empty spot in a lane to add a unit. Changes save on their own.</p>';
+    '<div class="tray" id="tray"></div><p class="meta" style="margin-top:10px">Drag a unit to move it, or into another lane. Drag its right edge to make it longer or shorter. Tap its name to rename it, tap the dots for details, and tap × to park it. Double-tap an empty spot in a lane to add a unit. Changes save on their own.</p>'+nextSteps();
   m.innerHTML=h;wireGo(m);drawBoard();$('scroll').scrollLeft=wasScroll;
   if(!wasScroll){var ti=todayIdx();if(ti>3)$('scroll').scrollLeft=(ti-3)*TL.dw}
   var nm=$('tlName');inlineEdit(nm,function(v){if(v&&v!==TL.name){snap(TL);TL.name=v;touch(TL)}});
@@ -277,7 +277,7 @@ function drawTimeline(){TL=getTl(VIEW.tl);if(!TL)return go('home');loadStd();
   $('tZoom').onchange=function(){touch(TL)};
   $('tLane').onclick=function(){snap(TL);var l={id:uid('l'),name:'New lane',subject:'',color:COLORS[TL.lanes.length%COLORS.length]};TL.lanes.push(l);touch(TL);drawBoard();
     var el=document.querySelector('[data-lname="'+l.id+'"] .nm');if(el)startInline(el)};
-  $('tDates').onclick=datesBox;$('tTpl').onclick=saveTemplate;$('tPrint').onclick=function(){window.print()};
+  $('tDates').onclick=datesBox;$('tTpl').onclick=saveTemplate;$('tPrint').onclick=printBox;wireNext();
   var sh=$('tShare');if(sh)sh.onclick=shareBox}
 function todayIdx(){var t=iso(new Date());for(var i=0;i<DAYS.length;i++)if(DAYS[i]>=t)return i;return -1}
 function laneRows(laneId){var bs=TL.blocks.filter(function(b){return b.lane===laneId}).sort(function(a,b){return a.start-b.start||b.len-a.len}),rowsEnd=[],pos={};
@@ -441,6 +441,56 @@ function sendToPlanner(b){var l=laneOf(b),pick=function(t){return b.standards.fi
   var url=plannerUrl().split('#')[0]+'#hubplan='+hubEnc({v:1,from:location.href.split('#')[0],plans:[{plan:plan,links:[]}]});
   window.open(url,'_blank','noopener');toast('Opened your Lesson Planner in a new tab')}
 
+/* ---------------- next steps ---------------- */
+function nextSteps(){var shared=api()&&!TL.shared;
+  var steps=[['plan','Plan the lessons','Tap the dots on a unit, then Send to Lesson Planner. It opens your planner with the unit\'s name, start date and standards filled in.','Open Lesson Planner'],
+    ['tpl','Reuse it next year','Save this timeline as a template. Next year, start a new timeline from it and pick the new dates.','Save as template'],
+    ['share','Plan with your team',api()?'Share a copy to a room so your team can open it, change it and copy it.':'Shared rooms turn on once the Timeline sheet is connected (Settings).',shared?'Share to a room':'Shared rooms'],
+    ['print','Print or post it','Print the whole year on one page, or in 4 rows for bigger text.','Print']];
+  return '<div class="sec" style="margin-top:16px"><h2>Where to go from here</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">'+steps.map(function(x,i){
+    return '<div class="card"><div class="step"><div class="n">'+(i+1)+'</div><div class="b"><h3>'+esc(x[1])+'</h3><p class="meta" style="margin:4px 0 10px">'+esc(x[2])+'</p><button class="alt" data-next="'+x[0]+'">'+esc(x[3])+'</button></div></div></div>'}).join('')+'</div></div>'}
+function wireNext(){[].forEach.call(document.querySelectorAll('[data-next]'),function(b){b.onclick=function(){var k=b.dataset.next;
+  if(k==='plan')window.open(plannerUrl(),'_blank','noopener');else if(k==='tpl')saveTemplate();else if(k==='print')printBox();
+  else if(k==='share'){if(api()&&!TL.shared)shareBox();else go('shared')}}})}
+
+/* ---------------- print: fit the whole timeline to the page ---------------- */
+var PAGE_W=980,PAGE_H=670,LANE_W=118;
+function printBox(){var o=overlay('<div class="bar" style="justify-content:space-between"><h2>Print</h2><button data-x>Cancel</button></div>'+
+  '<p class="meta">Prints sideways (landscape) and shrinks to fit the page, so the whole timeline shows.</p>'+
+  '<div class="picks" style="grid-template-columns:1fr 1fr"><button class="pick on" data-pm="one"><b>Whole year in one row</b><small>Best for a quick look</small></button><button class="pick" data-pm="rows"><b>Split into 4 rows</b><small>Bigger, easier-to-read unit names</small></button></div>'+
+  '<div class="checks" style="margin-top:10px"><label><input type="checkbox" id="pList" checked> Add a list of units with dates and standards (next page)</label></div>'+
+  '<div class="bar" style="margin-top:12px"><button class="pri" id="pGo">Print</button></div>');
+  var mode='one';[].forEach.call(o.querySelectorAll('[data-pm]'),function(b){b.onclick=function(){mode=b.dataset.pm;[].forEach.call(o.querySelectorAll('[data-pm]'),function(x){x.classList.toggle('on',x===b)})}});
+  $('pGo').onclick=function(){var list=$('pList').checked;o.remove();buildPrint(mode,list);setTimeout(function(){window.print()},60)}}
+function buildPrint(mode,list){var old=$('printArea');if(old)old.remove();if(!TL)return;
+  var N=DAYS.length||1,segs=[],r=room(TL.room);
+  if(mode==='rows'){var per=Math.ceil(N/4);for(var a=0;a<N;a+=per)segs.push([a,Math.min(N,a+per)])}else segs.push([0,N]);
+  var h='<div class="pa-head"><b>'+esc(TL.name)+'</b><span>'+esc(r.name+' · '+spanLabel(TL.span)+' · '+nice(TL.start)+' to '+nice(TL.end)+' · '+plural(N,'school day'))+'</span></div><div class="pa-fit">';
+  segs.forEach(function(sg){h+=printSeg(sg[0],sg[1])});h+='</div>';
+  if(TL.parked.length)h+='<div class="pa-park"><b>Parked:</b> '+TL.parked.map(function(b){return esc(b.title)}).join(' · ')+'</div>';
+  if(list){h+='<div class="pa-list"><h3>'+esc(TL.name)+': units</h3>';
+    TL.lanes.forEach(function(l){var bs=TL.blocks.filter(function(b){return b.lane===l.id}).sort(function(a,b){return a.start-b.start});if(!bs.length)return;
+      h+='<h4>'+esc(l.name)+'</h4><table><tr><th>Unit</th><th>Dates</th><th>Days</th><th>Standards</th></tr>'+bs.map(function(b){
+        return '<tr><td>'+esc(b.title)+(b.notes?'<div class="pa-note">'+esc(b.notes)+'</div>':'')+'</td><td>'+esc(nice(DAYS[b.start])+' to '+nice(DAYS[Math.min(N-1,b.start+b.len-1)]))+'</td><td>'+b.len+' ('+fmtMin(b.len*TL.minutes)+')</td><td>'+esc(b.standards.map(chipTxt).join(', '))+'</td></tr>'}).join('')+'</table>'});
+    h+='</div>'}
+  var d=document.createElement('div');d.id='printArea';d.innerHTML=h;document.body.appendChild(d);
+  d.classList.add('measure');var fit=d.querySelector('.pa-fit'),fh=fit.offsetHeight,hh=fh+d.querySelector('.pa-head').offsetHeight+(d.querySelector('.pa-park')||{offsetHeight:0}).offsetHeight;d.classList.remove('measure');
+  if(hh>PAGE_H){var z=Math.max(0.3,(PAGE_H-40)/fh);fit.innerHTML=segs.map(function(sg){return printSeg(sg[0],sg[1],PAGE_W/z)}).join('');fit.style.width=(PAGE_W/z)+'px';fit.style.zoom=z}}
+function printSeg(s,e,W){var len=e-s,dw=((W||PAGE_W)-LANE_W)/len,h='<div class="pa-seg"><div class="pa-row pa-ruler"><div class="pa-ln"></div><div class="pa-tr">',lastM=-1,lastX=-99;
+  for(var i=s;i<e;i++){var x=pd(DAYS[i]),mo=x.getMonth(),px=(i-s)*dw;
+    if(mo!==lastM){h+='<span class="pa-mo" style="left:'+px+'px">'+MON[mo]+(mo===0||lastM<0?' '+x.getFullYear():'')+'</span>';lastM=mo}
+    if((i===s||x.getDay()<pd(DAYS[i-1]).getDay()||BRK[i])){if(px-lastX>=26){h+='<span class="pa-wk" style="left:'+px+'px">'+x.getDate()+'</span>';lastX=px}h+='<i class="pa-tick'+(BRK[i]?' brk':'')+'" style="left:'+px+'px"></i>'}}
+  h+='</div></div>';
+  TL.lanes.forEach(function(l){var bs=TL.blocks.filter(function(b){return b.lane===l.id&&b.start<e&&b.start+b.len>s}).sort(function(a,b){return a.start-b.start}),ends=[],pos={};
+    bs.forEach(function(b){var r=0,st=Math.max(b.start,s);while(ends[r]!=null&&ends[r]>st)r++;ends[r]=Math.min(e,b.start+b.len);pos[b.id]=r});
+    var rows=Math.max(1,ends.length);h+='<div class="pa-row" style="height:'+(rows*30+6)+'px"><div class="pa-ln" style="border-left:6px solid '+esc(l.color)+'">'+esc(l.name)+'</div><div class="pa-tr">';
+    bs.forEach(function(b){var st=Math.max(b.start,s),en=Math.min(e,b.start+b.len);
+      h+='<div class="pa-b" style="left:'+((st-s)*dw)+'px;width:'+Math.max(4,(en-st)*dw-2)+'px;top:'+(3+pos[b.id]*30)+'px;background:'+esc(b.color||l.color)+'">'+(b.start<s?'… ':'')+esc(b.title)+(b.start+b.len>e?' …':'')+'</div>'});
+    h+='</div></div>'});
+  return h+'</div>'}
+window.addEventListener('beforeprint',function(){if(VIEW.v==='tl'&&!$('printArea'))buildPrint('one',false)});
+window.addEventListener('afterprint',function(){var d=$('printArea');if(d)d.remove()});
+
 /* ---------------- dialogs ---------------- */
 function overlay(html){var o=document.createElement('div');o.className='overlay';o.innerHTML='<div class="sec">'+html+'</div>';document.body.appendChild(o);
   o.addEventListener('pointerdown',function(e){if(e.target===o)o.remove()});var x=o.querySelector('[data-x]');if(x)x.onclick=function(){o.remove()};return o}
@@ -512,7 +562,7 @@ function settingsBox(){var o=overlay('<div class="bar" style="justify-content:sp
   (api()?'<label>Your sync code</label><div class="code">'+esc(DB.me.code)+'</div><p class="meta">Your timelines and templates are saved under this code. To see them on your phone, copy the link below and open it once there. Keep it to yourself.</p>'+
    '<div class="bar"><button class="alt" id="sCopy">Copy my device link</button></div><label>Use a sync code from another device</label><div class="bar"><input id="sCode" class="grow" placeholder="Paste a sync code"><button id="sUse">Use it</button></div>':'')+
   '<label>Backup</label><div class="bar"><button id="sDl">Download a backup</button><label class="link" style="margin:0;cursor:pointer">Load a backup<input type="file" id="sUp" accept=".json" hidden></label></div>');
-  $('sPl').onchange=function(){DB.prefs.plannerUrl=this.value.trim();savePrefs()};
+  $('sPl').onchange=function(){DB.prefs.plannerUrl=this.value.trim();savePrefs();$('lpLink').href=plannerUrl()};
   $('sApi').onchange=function(){DB.prefs.api=this.value.trim();persist();o.remove();pullAll().then(function(){go(VIEW.v==='tl'?'home':VIEW.v);settingsBox()})};
   var cp=$('sCopy');if(cp)cp.onclick=function(){var u=location.href.split('#')[0].split('?')[0]+'#sync='+encodeURIComponent(DB.me.code)+(DB.prefs.api?'&api='+encodeURIComponent(DB.prefs.api):'');
     (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(function(){toast('Link copied')},function(){prompt('Copy this link',u)})};
@@ -527,7 +577,7 @@ document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key
   if(e.key==='Escape')closeFloat()});
 document.addEventListener('pointerdown',function(e){var f=$('float');if(f&&!f.contains(e.target)&&!e.target.closest('.blk')&&!e.target.closest('#toast')&&!e.target.closest('.overlay'))closeFloat()});
 [].forEach.call(document.querySelectorAll('#nav button'),function(b){b.onclick=function(){go(b.dataset.v)}});
-$('setBtn').onclick=settingsBox;
+$('setBtn').onclick=settingsBox;$('lpLink').href=plannerUrl();
 var q=new URLSearchParams(location.search);
 loadStd();
 if(q.get('open')&&getTl(q.get('open')))go('tl',{tl:q.get('open')});else go(q.get('v')||'home');
