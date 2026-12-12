@@ -37,7 +37,7 @@ Each lane's units are built from the standards' domains (for example Reading: Li
 - **Double-tap** an empty spot in a lane to add a unit.
 - **Snap units together** (on by default): units in a lane stay end to end. Turn it off to place units freely with gaps or overlaps.
 - Lanes: tap a lane name to rename it, drag the dots to reorder, × to remove (its units go to Parked).
-- **Undo** (or Ctrl/Cmd+Z). Everything saves on its own.
+- **Undo**, **Redo** and **History** at the top of the timeline: up to 60 steps per timeline, kept in the browser through a reload. History lists each change, newest first, with Undo back to here. Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z or Ctrl+Y redoes. Everything saves on its own.
 - Units are placed by school day, so adding a snow day or changing the dates slides everything to fit.
 - **Send to Lesson Planner** (in a unit's edit box) opens the Lesson Planner with the unit as a new plan, with its date and standards.
 

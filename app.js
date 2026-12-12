@@ -1,4 +1,4 @@
-/* Timeline Builder v1.2 (2026-12-12): per-unit minutes, units snap together (move, start edge, end edge)
+/* Timeline Builder v1.3 (2026-12-12): multi-step Undo/Redo + History (kept through reloads), per-unit minutes, snapping
    A question-led year timeline for teachers. Ohio room types and age spans, Ohio / Extended / Early Learning / SEL standards.
    Timelines save in this browser, and to the Timeline sheet (connect/timeline-connect.gs) when config.js has an api link. */
 (function(){
@@ -121,13 +121,39 @@ function pullAll(){if(!api())return Promise.resolve();saved('Getting your timeli
 function mergeRooms(list){list.forEach(function(r){if(!DB.rooms.some(function(x){return x.join===r.join}))DB.rooms.push(r)})}
 
 /* ---------------- toast + undo ---------------- */
-var HIST=[];
-function snap(tl){HIST.push({id:tl.id,data:JSON.stringify(tl)});if(HIST.length>40)HIST.shift()}
-function undo(){var h=HIST.pop();if(!h)return toast('Nothing to undo');var i=DB.timelines.findIndex(function(t){return t.id===h.id});
-  if(i<0)return;DB.timelines[i]=JSON.parse(h.data);touch(DB.timelines[i]);if(VIEW.tl===h.id)drawTimeline();toast('Undone')}
+/* history: undo / redo many steps per timeline, kept in this browser so it lasts through a reload */
+var HIST={},REDO={},HMAX=60;
+function hLoad(id){if(!HIST[id]){HIST[id]=lsGet('tb:h:'+id,[]);REDO[id]=lsGet('tb:r:'+id,[])}return HIST[id]}
+function hSave(id){var h=HIST[id]||[],r=REDO[id]||[];
+  while(true){try{localStorage.setItem('tb:h:'+id,JSON.stringify(h));localStorage.setItem('tb:r:'+id,JSON.stringify(r));break}catch(e){if(!h.length&&!r.length)break;if(r.length>h.length)r.shift();else h.shift()}}}
+function snap(tl,label){var h=hLoad(tl.id);h.push({data:JSON.stringify(tl),label:label||'Change',at:Date.now()});if(h.length>HMAX)h.shift();REDO[tl.id]=[];hSave(tl.id);updUndo()}
+function labelLast(msg){if(!TL)return;var h=hLoad(TL.id),x=h[h.length-1];if(x&&x.label==='Change'&&Date.now()-x.at<3000){x.label=msg;hSave(TL.id)}}
+function restoreTl(id,data){var i=DB.timelines.findIndex(function(t){return t.id===id});if(i<0)return false;DB.timelines[i]=JSON.parse(data);touch(DB.timelines[i]);closeFloat();if(VIEW.tl===id)drawTimeline();return true}
+function undo(n){if(!TL||VIEW.v!=='tl')return toast('Open a timeline to undo');var id=TL.id,h=hLoad(id),r=REDO[id],last=null,cur=JSON.stringify(TL),k=0;n=n||1;
+  while(k<n&&h.length){last=h.pop();r.push({data:cur,label:last.label,at:last.at});cur=last.data;k++}
+  if(!last)return toast('Nothing to undo');hSave(id);restoreTl(id,cur);toast(k>1?'Undid '+k+' steps':'Undid: '+last.label)}
+function redo(n){if(!TL||VIEW.v!=='tl')return;var id=TL.id,h=hLoad(id),r=REDO[id]||[],last=null,cur=JSON.stringify(TL),k=0;n=n||1;
+  while(k<n&&r.length){last=r.pop();h.push({data:cur,label:last.label,at:last.at});cur=last.data;k++}
+  if(!last)return toast('Nothing to redo');hSave(id);restoreTl(id,cur);toast(k>1?'Redid '+k+' steps':'Redid: '+last.label)}
+function ago(t){var s=Math.round((Date.now()-t)/1000);if(s<60)return 'just now';var m=Math.round(s/60);if(m<60)return m+' min ago';var hh=Math.floor(m/60);if(hh<24)return fmtMin(m)+' ago';return new Date(t).toLocaleDateString()}
+function updUndo(){if(!TL)return;var h=hLoad(TL.id),r=REDO[TL.id]||[],u=$('tUndo'),re=$('tRedo'),hi=$('tHist');
+  if(u){u.disabled=!h.length;u.title=h.length?'Undo: '+h[h.length-1].label:'Nothing to undo'}
+  if(re){re.disabled=!r.length;re.title=r.length?'Redo: '+r[r.length-1].label:'Nothing to redo'}
+  if(hi)hi.textContent='History ('+h.length+')'}
+function historyBox(){var h=hLoad(TL.id),r=REDO[TL.id]||[];
+  var rows=h.map(function(x,i){return {x:x,steps:h.length-i}}).reverse();
+  var o=overlay('<div class="bar" style="justify-content:space-between"><h2>History</h2><button data-x>Done</button></div>'+
+    '<p class="meta">Your last '+HMAX+' changes to this timeline, newest first. Tap Undo back to here to undo that change and everything after it. You can redo it after.</p>'+
+    '<div class="bar"><button id="hU"'+(h.length?'':' disabled')+'>Undo</button><button id="hR"'+(r.length?'':' disabled')+'>Redo'+(r.length?' ('+r.length+')':'')+'</button></div>'+
+    (rows.length?'<table class="tbl"><tr><th>Change</th><th>When</th><th></th></tr><tr><td><b>Now</b></td><td class="meta">current</td><td></td></tr>'+rows.map(function(o){
+      return '<tr><td>'+esc(o.x.label)+'</td><td class="meta">'+esc(ago(o.x.at))+'</td><td><button class="link" data-back="'+o.steps+'">Undo back to here</button></td></tr>'}).join('')+'</table>':'<p class="empty">No changes yet.</p>')+
+    (h.length?'<div class="bar" style="margin-top:10px"><button class="link" id="hClr">Clear history</button></div>':''));
+  $('hU').onclick=function(){o.remove();undo();historyBox()};$('hR').onclick=function(){o.remove();redo();historyBox()};
+  [].forEach.call(o.querySelectorAll('[data-back]'),function(b){b.onclick=function(){o.remove();undo(+b.dataset.back)}});
+  var c=$('hClr');if(c)c.onclick=function(){HIST[TL.id]=[];REDO[TL.id]=[];hSave(TL.id);updUndo();o.remove();toast('History cleared')}}
 var toastT;
 function toast(msg,canUndo){var t=$('toast');t.innerHTML='<span>'+esc(msg)+'</span>'+(canUndo?'<button type="button">Undo</button>':'');t.className='show';
-  if(canUndo)t.querySelector('button').onclick=function(){t.className='';undo()};clearTimeout(toastT);toastT=setTimeout(function(){t.className=''},canUndo?6000:2500)}
+  if(canUndo){labelLast(msg);t.querySelector('button').onclick=function(){t.className='';undo()}}clearTimeout(toastT);toastT=setTimeout(function(){t.className=''},canUndo?6000:2500)}
 
 /* ---------------- views ---------------- */
 var VIEW={v:'home',tl:null};
@@ -263,19 +289,19 @@ function drawTimeline(){TL=getTl(VIEW.tl);if(!TL)return go('home');loadStd();
     '<div class="meta">'+esc(r.name+' · '+spanLabel(TL.span)+' · '+TL.sets.map(function(k){return SETS[k]}).join(', '))+'</div>'+
     '<div class="meta">'+esc(nice(TL.start)+' to '+nice(TL.end))+' · '+plural(DAYS.length,'school day')+' · '+fmtMin(TL.minutes)+' lessons'+(TL.shared?' · In shared room '+esc(TL.shared):'')+'</div></div>'+
     '<button data-go="home">All timelines</button></div>'+
-    '<div class="tools bar"><button id="tUndo">Undo</button><button id="tPush" class="'+(TL.push?'on':'')+'" title="On: units in a lane stay end to end. Move one and the others slide to make room or fill the gap; change a start or end date and the unit next to it adjusts.">Snap units together: '+(TL.push?'on':'off')+'</button>'+
+    '<div class="tools bar"><button id="tUndo" aria-label="Undo">↶ Undo</button><button id="tRedo" aria-label="Redo">Redo ↷</button><button id="tHist">History</button><button id="tPush" class="'+(TL.push?'on':'')+'" title="On: units in a lane stay end to end. Move one and the others slide to make room or fill the gap; change a start or end date and the unit next to it adjusts.">Snap units together: '+(TL.push?'on':'off')+'</button>'+
     '<label class="meta" style="display:inline-flex;align-items:center;gap:6px;margin:0">Zoom <input type="range" id="tZoom" min="6" max="44" value="'+TL.dw+'" style="width:110px;min-height:0"></label>'+
     '<button id="tLane">Add lane</button><button id="tDates">Dates and days off</button><button id="tTpl">Save as template</button>'+(api()&&!TL.shared?'<button id="tShare">Share to a room</button>':'')+'<button id="tPrint">Print</button></div>'+
     '<div class="board" id="board"><div class="lanes" id="lanes"></div><div class="scroll" id="scroll"><div id="tlin" style="position:relative"></div></div></div>'+
     '<div class="tray" id="tray"></div><p class="meta" style="margin-top:10px">Drag a unit to move it, or into another lane: the others slide over to make room or fill the gap. Drag its left edge to change the start date or its right edge to change the end date, and the unit next to it adjusts to meet it. Tap its name to rename it, tap the dots for details, and tap × to park it. Double-tap an empty spot in a lane to add a unit. Changes save on their own.</p>'+nextSteps();
   m.innerHTML=h;wireGo(m);drawBoard();$('scroll').scrollLeft=wasScroll;
   if(!wasScroll){var ti=todayIdx();if(ti>3)$('scroll').scrollLeft=(ti-3)*TL.dw}
-  var nm=$('tlName');inlineEdit(nm,function(v){if(v&&v!==TL.name){snap(TL);TL.name=v;touch(TL)}});
-  $('tUndo').onclick=undo;
+  var nm=$('tlName');inlineEdit(nm,function(v){if(v&&v!==TL.name){snap(TL,'Renamed the timeline');TL.name=v;touch(TL)}});
+  $('tUndo').onclick=function(){undo()};$('tRedo').onclick=function(){redo()};$('tHist').onclick=historyBox;updUndo();
   $('tPush').onclick=function(){TL.push=!TL.push;touch(TL);this.classList.toggle('on',TL.push);this.textContent='Snap units together: '+(TL.push?'on':'off')};
   $('tZoom').oninput=function(){var sc=$('scroll'),mid=(sc.scrollLeft+sc.clientWidth/2)/TL.dw;TL.dw=+this.value;drawBoard();sc.scrollLeft=mid*TL.dw-sc.clientWidth/2};
   $('tZoom').onchange=function(){touch(TL)};
-  $('tLane').onclick=function(){snap(TL);var l={id:uid('l'),name:'New lane',subject:'',color:COLORS[TL.lanes.length%COLORS.length]};TL.lanes.push(l);touch(TL);drawBoard();
+  $('tLane').onclick=function(){snap(TL,'Added a lane');var l={id:uid('l'),name:'New lane',subject:'',color:COLORS[TL.lanes.length%COLORS.length]};TL.lanes.push(l);touch(TL);drawBoard();
     var el=document.querySelector('[data-lname="'+l.id+'"] .nm');if(el)startInline(el)};
   $('tDates').onclick=datesBox;$('tTpl').onclick=saveTemplate;$('tPrint').onclick=printBox;wireNext();
   var sh=$('tShare');if(sh)sh.onclick=shareBox}
@@ -355,7 +381,7 @@ function wireBoard(){var inn=$('tlin'),lanesEl=$('lanes');
     ln.addEventListener('pointerup',function(e){if(e.pointerType!=='touch'||e.target.closest('.blk')||DRAG)return;var n=Date.now();
       if(n-lastTap.t<350&&lastTap.lane===ln.dataset.lane&&Math.abs(e.clientX-lastTap.x)<30){lastTap.t=0;addAt(ln.dataset.lane,e.clientX)}else lastTap={t:n,x:e.clientX,lane:ln.dataset.lane}})});
   [].forEach.call(lanesEl.querySelectorAll('.lname'),function(row){var id=row.dataset.lname,l=TL.lanes.filter(function(x){return x.id===id})[0];
-    inlineEdit(row.querySelector('.nm'),function(v){snap(TL);l.name=v;touch(TL)});
+    inlineEdit(row.querySelector('.nm'),function(v){snap(TL,'Renamed a lane');l.name=v;touch(TL)});
     row.querySelector('.grip').addEventListener('pointerdown',function(e){laneDrag(e,row,l)})});
   [].forEach.call(lanesEl.querySelectorAll('[data-dellane]'),function(b){b.onclick=function(){var id=b.dataset.dellane;snap(TL);
     TL.blocks.filter(function(x){return x.lane===id}).forEach(function(x){TL.parked.push(x)});TL.blocks=TL.blocks.filter(function(x){return x.lane!==id});
@@ -365,7 +391,7 @@ function wireBoard(){var inn=$('tlin'),lanesEl=$('lanes');
   [].forEach.call(document.querySelectorAll('#tray [data-pdel]'),function(b){b.onclick=function(){var id=b.dataset.pdel,x=TL.parked.filter(function(p){return p.id===id})[0];snap(TL);
     TL.parked=TL.parked.filter(function(p){return p.id!==id});touch(TL);drawTray();wireBoard();toast('Deleted "'+x.title+'"',true)}})}
 function dayAt(laneEl,clientX,offDays){var r=laneEl.getBoundingClientRect();return Math.round((clientX-r.left)/TL.dw-(offDays||0))}
-function addAt(laneId,clientX){var ln=document.querySelector('.lane[data-lane="'+laneId+'"]');snap(TL);var len=TL.unit==='fit'?5:TL.unit;
+function addAt(laneId,clientX){var ln=document.querySelector('.lane[data-lane="'+laneId+'"]');snap(TL,'Added a unit');var len=TL.unit==='fit'?5:TL.unit;
   var b={id:uid('b'),lane:laneId,title:'New unit',start:Math.floor((clientX-ln.getBoundingClientRect().left)/TL.dw),len:len,standards:[],notes:'',color:''};clampB(b);
   TL.blocks.push(b);packAfter(laneId,b);touch(TL);drawBoard();var t=document.querySelector('.blk[data-b="'+b.id+'"] .ttl');if(t)startInline(t,function(v){b.title=v;touch(TL);drawBoard()})}
 function autoScroll(x){var sc=$('scroll'),r=sc.getBoundingClientRect();if(x>r.right-40)sc.scrollLeft+=14;else if(x<r.left+40)sc.scrollLeft-=14}
@@ -383,7 +409,7 @@ function blkMove(e){var D=DRAG;if(!D)return;var dx=e.clientX-D.sx,dy=e.clientY-D
 var HL=null;function hl(el){if(HL&&HL!==el)HL.classList.remove('over');HL=el;if(el)el.classList.add('over')}
 function blkUp(e){var D=DRAG;DRAG=null;window.removeEventListener('pointermove',blkMove);window.removeEventListener('pointerup',blkUp);window.removeEventListener('pointercancel',blkUp);hl(null);if(!D)return;
   var b=D.b;
-  if(!D.moved){if(D.onTtl){var t=D.el.querySelector('.ttl');startInline(t,function(v){snap(TL);b.title=v;touch(TL);drawBoard();refreshFloat()})}else openFloat(b.id);return}
+  if(!D.moved){if(D.onTtl){var t=D.el.querySelector('.ttl');startInline(t,function(v){snap(TL,'Renamed a unit');b.title=v;touch(TL);drawBoard();refreshFloat()})}else openFloat(b.id);return}
   D.el.style.pointerEvents='';
   if(D.left){snap(TL);setStart(b,b.start+Math.round((e.clientX-D.sx)/TL.dw));touch(TL);drawBoard();refreshFloat();toast(b.title+' now starts '+nice(DAYS[b.start]),true);return}
   if(D.resize){snap(TL);setEnd(b,b.start+Math.max(1,Math.round((D.startW+(e.clientX-D.sx))/TL.dw)));touch(TL);drawBoard();refreshFloat();toast(b.title+' now ends '+nice(DAYS[b.start+b.len-1]),true);return}
@@ -404,7 +430,7 @@ function laneDrag(e,row,l){e.preventDefault();row._to=null;var rows=[].slice.cal
   function mv(ev){var i=rows.findIndex(function(r){var rc=r.getBoundingClientRect();return ev.clientY<rc.top+rc.height/2});rows.forEach(function(r){r.style.borderTop=''});
     var tgt=i<0?null:rows[i];if(tgt)tgt.style.borderTop='4px solid var(--coral)';else rows[rows.length-1].style.borderBottom='4px solid var(--coral)';row._to=i<0?rows.length:i}
   function up(){window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);if(row._to==null)return;var from=TL.lanes.indexOf(l),to=row._to;if(to>from)to--;
-    if(to!==from){snap(TL);TL.lanes.splice(from,1);TL.lanes.splice(to,0,l);touch(TL)}drawBoard()}
+    if(to!==from){snap(TL,'Reordered lanes');TL.lanes.splice(from,1);TL.lanes.splice(to,0,l);touch(TL)}drawBoard()}
   window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up)}
 
 /* ---------------- floating edit box ---------------- */
@@ -436,23 +462,23 @@ function openFloat(id,keep){var b=blockById(id);if(!b)return closeFloat();var pr
     window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up)});
   f.querySelector('[data-sm]').onclick=function(){f.classList.toggle('small');this.textContent=f.classList.contains('small')?'Grow':'Shrink'};
   f.querySelector('[data-cl]').onclick=closeFloat;
-  var once=false;function pre(){if(!once){snap(TL);once=true}}
+  var once=false;function pre(){if(!once){snap(TL,'Renamed a unit');once=true}}
   $('fT').oninput=function(){pre();b.title=this.value||'Untitled';f.querySelector('.fh b').textContent=b.title;touch(TL);var t=document.querySelector('.blk[data-b="'+b.id+'"] .ttl');if(t)t.textContent=b.title};
-  $('fL').onchange=function(){snap(TL);moveTo(b,this.value,b.start);touch(TL);drawBoard();openFloat(b.id,true)};
+  $('fL').onchange=function(){snap(TL,'Moved a unit to another lane');moveTo(b,this.value,b.start);touch(TL);drawBoard();openFloat(b.id,true)};
   function dayIdx(v){var i=DAYS.findIndex(function(d){return d>=v});return i<0?DAYS.length-1:i}
-  $('fS').onchange=function(){if(!this.value)return;snap(TL);setStart(b,dayIdx(this.value));touch(TL);drawBoard();openFloat(b.id,true)};
-  $('fE').onchange=function(){if(!this.value)return;var v=this.value,i=-1;DAYS.forEach(function(d,j){if(d<=v)i=j});snap(TL);setEnd(b,Math.max(b.start,i)+1);touch(TL);drawBoard();openFloat(b.id,true)};
-  $('fMin').onchange=function(){snap(TL);var v=Math.round(+this.value);b.minutes=v>=5?Math.min(600,v):0;if(!b.minutes)delete b.minutes;touch(TL);drawBoard();openFloat(b.id,true)};
-  function setLen(n){snap(TL);setEnd(b,b.start+Math.max(1,n));touch(TL);drawBoard();openFloat(b.id,true)}
+  $('fS').onchange=function(){if(!this.value)return;snap(TL,'Changed a start date');setStart(b,dayIdx(this.value));touch(TL);drawBoard();openFloat(b.id,true)};
+  $('fE').onchange=function(){if(!this.value)return;var v=this.value,i=-1;DAYS.forEach(function(d,j){if(d<=v)i=j});snap(TL,'Changed an end date');setEnd(b,Math.max(b.start,i)+1);touch(TL);drawBoard();openFloat(b.id,true)};
+  $('fMin').onchange=function(){snap(TL,'Changed lesson minutes');var v=Math.round(+this.value);b.minutes=v>=5?Math.min(600,v):0;if(!b.minutes)delete b.minutes;touch(TL);drawBoard();openFloat(b.id,true)};
+  function setLen(n){snap(TL,'Changed a unit length');setEnd(b,b.start+Math.max(1,n));touch(TL);drawBoard();openFloat(b.id,true)}
   $('fM').onclick=function(){setLen(b.len-1)};$('fP').onclick=function(){setLen(b.len+1)};
-  [].forEach.call(f.querySelectorAll('[data-c]'),function(x){x.onclick=function(){snap(TL);b.color=x.dataset.c;touch(TL);drawBoard();openFloat(b.id,true)}});
-  [].forEach.call(f.querySelectorAll('[data-rm]'),function(x){x.onclick=function(){snap(TL);b.standards=b.standards.filter(function(k){return k!==x.dataset.rm});touch(TL);openFloat(b.id,true)}});
+  [].forEach.call(f.querySelectorAll('[data-c]'),function(x){x.onclick=function(){snap(TL,'Changed a color');b.color=x.dataset.c;touch(TL);drawBoard();openFloat(b.id,true)}});
+  [].forEach.call(f.querySelectorAll('[data-rm]'),function(x){x.onclick=function(){snap(TL,'Removed a standard');b.standards=b.standards.filter(function(k){return k!==x.dataset.rm});touch(TL);openFloat(b.id,true)}});
   $('fQ').oninput=function(){var q=this.value.trim().toLowerCase(),res=$('fRes');if(q.length<1){res.hidden=true;return}
     var all=STD?STD.rows.filter(function(r){return (TL.sets.indexOf(TYPEKEY[r[1]])>=0)&&inSpan(r,TL.span)}):[];
     var hits=all.filter(function(r){var k=stdKey(r);return b.standards.indexOf(k)<0&&(r[0].toLowerCase().indexOf(q)>=0||domName(r).toLowerCase().indexOf(q)>=0||(r[4]||'').toLowerCase().indexOf(q)>=0||r[2].toLowerCase().indexOf(q)>=0)}).slice(0,60);
     res.hidden=false;res.innerHTML=hits.length?hits.map(function(r){return '<button data-add="'+esc(stdKey(r))+'"><span class="'+chipCls(stdKey(r))+'">'+esc(chipTxt(stdKey(r)))+'</span> '+esc(domName(r)+' · '+r[2]+(r[3]!=='PK'?' · grade '+r[3]:''))+'</button>'}).join(''):'<div class="meta" style="padding:4px">No match in this timeline\'s standards.</div>';
-    [].forEach.call(res.querySelectorAll('[data-add]'),function(x){x.onclick=function(){snap(TL);b.standards.push(x.dataset.add);touch(TL);openFloat(b.id,true);var q2=$('fQ');q2.value=q;q2.focus();q2.oninput()}})};
-  var nt=false;$('fNo').oninput=function(){if(!nt){snap(TL);nt=true}b.notes=this.value;touch(TL)};
+    [].forEach.call(res.querySelectorAll('[data-add]'),function(x){x.onclick=function(){snap(TL,'Added a standard');b.standards.push(x.dataset.add);touch(TL);openFloat(b.id,true);var q2=$('fQ');q2.value=q;q2.focus();q2.oninput()}})};
+  var nt=false;$('fNo').oninput=function(){if(!nt){snap(TL,'Edited notes');nt=true}b.notes=this.value;touch(TL)};
   $('fLP').onclick=function(){sendToPlanner(b)};
   $('fSp').onclick=function(){if(b.len<2)return toast('It is already one day long');snap(TL);var n=b.len,i=TL.blocks.indexOf(b),out=[];
     for(var d=0;d<n;d++)out.push({id:uid('b'),lane:b.lane,title:b.title+' · Day '+(d+1),start:b.start+d,len:1,standards:b.standards.filter(function(_,j){return j%n===d}),notes:d===0?b.notes:'',color:b.color});
@@ -529,14 +555,14 @@ function datesBox(){var t=TL,o=overlay('<div class="bar" style="justify-content:
   '<label>No-school days</label><div id="xOff"></div>'+
   '<div class="bar" style="margin-top:6px"><input id="xLab" placeholder="Name (Snow day, PD day)" style="flex:1;min-width:140px"><input type="date" id="xF"><input type="date" id="xT"><button id="xAdd">Add</button></div>');
   function offList(){$('xOff').innerHTML=t.off.map(function(b,i){return '<div class="checks" style="justify-content:space-between"><label><input type="checkbox" data-xo="'+i+'"'+(b.on!==false?' checked':'')+'> '+esc(b.label)+' <span class="meta">'+esc(b.from===b.to?nice(b.from):nice(b.from)+' to '+nice(b.to))+'</span></label><button class="link" data-xr="'+i+'">Remove</button></div>'}).join('')||'<p class="meta">None</p>';
-    [].forEach.call(o.querySelectorAll('[data-xo]'),function(c){c.onchange=function(){snap(t);t.off[+c.dataset.xo].on=c.checked;ch()}});
-    [].forEach.call(o.querySelectorAll('[data-xr]'),function(c){c.onclick=function(){snap(t);t.off.splice(+c.dataset.xr,1);ch();offList()}})}
+    [].forEach.call(o.querySelectorAll('[data-xo]'),function(c){c.onchange=function(){snap(t,'Changed dates or days off');t.off[+c.dataset.xo].on=c.checked;ch()}});
+    [].forEach.call(o.querySelectorAll('[data-xr]'),function(c){c.onclick=function(){snap(t,'Changed dates or days off');t.off.splice(+c.dataset.xr,1);ch();offList()}})}
   function ch(){touch(t);drawTimeline()}
   offList();
-  $('xS').onchange=function(){snap(t);t.start=this.value;ch()};$('xE').onchange=function(){snap(t);t.end=this.value;ch()};
-  [].forEach.call(o.querySelectorAll('[data-xd]'),function(c){c.onchange=function(){snap(t);var d=+c.dataset.xd;t.days=t.days.filter(function(x){return x!==d});if(c.checked)t.days.push(d);t.days.sort();ch()}});
+  $('xS').onchange=function(){snap(t,'Changed dates or days off');t.start=this.value;ch()};$('xE').onchange=function(){snap(t,'Changed dates or days off');t.end=this.value;ch()};
+  [].forEach.call(o.querySelectorAll('[data-xd]'),function(c){c.onchange=function(){snap(t,'Changed dates or days off');var d=+c.dataset.xd;t.days=t.days.filter(function(x){return x!==d});if(c.checked)t.days.push(d);t.days.sort();ch()}});
   $('xM').oninput=function(){t.minutes=Math.max(5,+this.value||45);$('xMt').textContent=fmtMin(t.minutes);touch(t)};$('xM').onchange=ch;
-  $('xAdd').onclick=function(){var f=$('xF').value,to=$('xT').value||f;if(!f)return toast('Pick a date first');snap(t);t.off.push({label:$('xLab').value||'No school',from:f,to:to,on:true,mine:true});ch();offList()}}
+  $('xAdd').onclick=function(){var f=$('xF').value,to=$('xT').value||f;if(!f)return toast('Pick a date first');snap(t,'Changed dates or days off');t.off.push({label:$('xLab').value||'No school',from:f,to:to,on:true,mine:true});ch();offList()}}
 function saveTemplate(){var o=overlay('<div class="bar" style="justify-content:space-between"><h2>Save as template</h2><button data-x>Cancel</button></div>'+
   '<p class="meta">Keeps the lanes, units, lengths, order and standards, without dates. Use it again next year or for another class with the same span.</p>'+
   '<label>Template name</label><input id="tpN" style="width:100%" value="'+esc(TL.name+' template')+'"><div class="bar" style="margin-top:12px"><button class="pri" id="tpGo">Save template</button></div>');
@@ -600,7 +626,7 @@ function settingsBox(){var o=overlay('<div class="bar" style="justify-content:sp
 
 /* ---------------- start ---------------- */
 (function(){var m=location.hash.match(/sync=([^&]+)/);if(m){DB.me.code=decodeURIComponent(m[1]);var a=location.hash.match(/api=([^&]+)/);if(a)DB.prefs.api=decodeURIComponent(a[1]);persist();history.replaceState(null,'',location.pathname)}})();
-document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&!document.activeElement.isContentEditable){e.preventDefault();undo()}
+document.addEventListener('keydown',function(e){var k=(e.key||'').toLowerCase();if((e.ctrlKey||e.metaKey)&&(k==='z'||k==='y')&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&!document.activeElement.isContentEditable){e.preventDefault();if(k==='y'||e.shiftKey)redo();else undo()}
   if(e.key==='Escape')closeFloat()});
 document.addEventListener('pointerdown',function(e){var f=$('float');if(f&&!f.contains(e.target)&&!e.target.closest('.blk')&&!e.target.closest('#toast')&&!e.target.closest('.overlay'))closeFloat()});
 [].forEach.call(document.querySelectorAll('#nav button'),function(b){b.onclick=function(){go(b.dataset.v)}});
